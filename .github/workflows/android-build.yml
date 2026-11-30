@@ -268,10 +268,20 @@ jobs:
                        '        LOGR("HalReturnToFirmware: %s is no recompiled image", path.c_str());')
               print("reboot request logging added")
           xa = "sdk/runtime/xdk/xapi.cpp"
-          if 'LOGR("xapi: launch of' not in open(xa).read():
+          if "restart.flag" not in open(xa).read():
+              edit(xa, "#include <chrono>\n", "#include <chrono>\n#include <fstream>\n#include \"app/app.h\"\n")
               edit(xa, 'LOGW("xapi: launch of %s refused, it is not recompiled", path.c_str());',
-                       'LOGR("xapi: launch of %s refused, it is not recompiled", path.c_str());')
-              print("launch refusal logging added")
+                       'LOGR("xapi: launch of %s refused, it is not recompiled", path.c_str());\n'
+                       '    if (path.empty()) {\n'
+                       '        // no image named: the title asks for a soft reboot (the cabinet does this on its test switch)\n'
+                       '        static bool asked = false;\n'
+                       '        if (!asked) {\n'
+                       '            asked = true;\n'
+                       '            std::ofstream flag(app::ExeDir() / "restart.flag");\n'
+                       '            LOGR("xapi: soft reboot requested, asking the app to restart");\n'
+                       '        }\n'
+                       '    }')
+              print("soft reboot restart added")
           PYEOF
       - name: Apply HUD patch (icon, buttons, layout)
         working-directory: .

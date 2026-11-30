@@ -208,6 +208,47 @@ jobs:
           open(f, "w").write(s)
           print("android defaults set: fullscreen, 60 fps, 2x filtering (aspect stays native 4:3)")
           PYEOF
+      - name: Test/Service switches and diagnostic log lines (OutRun2)
+        run: |
+          python3 - <<'PYEOF'
+          import sys
+          def edit(f, old, new):
+              s = open(f).read()
+              if s.count(old) != 1:
+                  sys.exit("anchor problem (%d) in %s: %s" % (s.count(old), f, old[:70]))
+              open(f, "w").write(s.replace(old, new, 1))
+          cab = "src/game/cabinet.cpp"
+          if "OutRun2: virtual JVS" in open(cab).read() and "test switch" not in open(cab).read():
+              # F6/F7 (sent by the Test menu / Service buttons) -> JVS system byte bit 7 (test) and player 1 byte bit 6 (service)
+              edit(cab, "    Byte(reports, 0);\n",
+                   "    const bool test_sw = app::TestSwitch();\n"
+                   "    static bool test_prev = false;\n"
+                   "    if (test_sw != test_prev) { LOGR(\"OutRun2: test switch %s (JVS system byte bit 7)\", test_sw ? \"pressed\" : \"released\"); test_prev = test_sw; }\n"
+                   "    Byte(reports, test_sw ? 0x80 : 0);\n")
+              edit(cab, "    Byte(reports + 2, enabled && pad.analog[2] ? 0x80 : 0);\n",
+                   "    Byte(reports + 2, enabled && pad.analog[2] ? 0x80 : 0);\n"
+                   "    const bool svc_sw = app::ServiceSwitch();\n"
+                   "    static bool svc_prev = false;\n"
+                   "    if (svc_sw != svc_prev) { LOGR(\"OutRun2: service switch %s (JVS player 1 byte bit 6)\", svc_sw ? \"pressed\" : \"released\"); svc_prev = svc_sw; }\n"
+                   "    if (svc_sw) *static_cast<uint8_t*>(kernel::HostPtr(reports + 1)) |= 0x40;\n")
+              print("test/service wiring added")
+          kx = "sdk/runtime/kernel/xboxkrnl.cpp"
+          if "launch data page %08X" not in open(kx).read():
+              # these lines must reach the log file of a release build (Report level), so a freeze can be diagnosed
+              edit(kx, '    LOGI("HalReturnToFirmware(%u): the title asked to leave", a[0]);',
+                       '    LOGR("HalReturnToFirmware(%u): the title asked to leave", a[0]);')
+              edit(kx, "    uint32_t page = R32(g_launch_data_page_va);\n",
+                       "    uint32_t page = R32(g_launch_data_page_va);\n"
+                       "    LOGR(\"launch data page %08X, image '%s'\", page, page ? ReadCString(page + 8, 520).c_str() : \"\");\n")
+              edit(kx, '        LOGW("HalReturnToFirmware: %s is no recompiled image", path.c_str());',
+                       '        LOGR("HalReturnToFirmware: %s is no recompiled image", path.c_str());')
+              print("reboot request logging added")
+          xa = "sdk/runtime/xdk/xapi.cpp"
+          if 'LOGR("xapi: launch of' not in open(xa).read():
+              edit(xa, 'LOGW("xapi: launch of %s refused, it is not recompiled", path.c_str());',
+                       'LOGR("xapi: launch of %s refused, it is not recompiled", path.c_str());')
+              print("launch refusal logging added")
+          PYEOF
       - name: Apply HUD patch (icon, buttons, layout)
         working-directory: .
         env:

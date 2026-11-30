@@ -217,6 +217,30 @@ jobs:
               if s.count(old) != 1:
                   sys.exit("anchor problem (%d) in %s: %s" % (s.count(old), f, old[:70]))
               open(f, "w").write(s.replace(old, new, 1))
+          # declarations, state and F6/F7 keys (the older aim-fix step skips them once the widescreen patch is in)
+          ah = "sdk/runtime/app/app.h"
+          if "TestSwitch" not in open(ah).read():
+              edit(ah, "float PresentAspect();\n",
+                   "float PresentAspect();\n"
+                   "bool TestSwitch();\n"
+                   "bool ServiceSwitch();\n"
+                   "void SetTestSwitch(bool down);\n"
+                   "void SetServiceSwitch(bool down);\n")
+              edit("sdk/runtime/app/settings.cpp", "float RenderScale(uint32_t guest_height) {",
+                   "namespace { std::atomic<bool> g_test_switch{false}, g_service_switch{false}; }\n"
+                   "bool TestSwitch() { return g_test_switch.load(); }\n"
+                   "bool ServiceSwitch() { return g_service_switch.load(); }\n"
+                   "void SetTestSwitch(bool down) { g_test_switch.store(down); }\n"
+                   "void SetServiceSwitch(bool down) { g_service_switch.store(down); }\n\n"
+                   "float RenderScale(uint32_t guest_height) {")
+              print("test/service switch state added")
+          wk = "sdk/runtime/app/window_sdl.cpp"
+          if "SDL_SCANCODE_F6" not in open(wk).read():
+              edit(wk, "    if (k.scancode == SDL_SCANCODE_F10) {\n",
+                   "    if (k.scancode == SDL_SCANCODE_F6) { SetTestSwitch(k.down); return; }\n"
+                   "    if (k.scancode == SDL_SCANCODE_F7) { SetServiceSwitch(k.down); return; }\n"
+                   "    if (k.scancode == SDL_SCANCODE_F10) {\n")
+              print("F6/F7 keys added")
           cab = "src/game/cabinet.cpp"
           if "OutRun2: virtual JVS" in open(cab).read() and "test switch" not in open(cab).read():
               # F6/F7 (sent by the Test menu / Service buttons) -> JVS system byte bit 7 (test) and player 1 byte bit 6 (service)
